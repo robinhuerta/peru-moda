@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { api, type DBProduct, type DBVendor, type DBOrder, type CashClosing } from '@/lib/api';
-import { slugify, formatPrice } from '@/lib/utils';
+import { slugify, formatPrice, CAP_SIZES } from '@/lib/utils';
+import VipClientsPanel from '@/components/VipClientsPanel';
 
 const PW_STORAGE_KEY = 'perumoda-admin-pw';
 const STOCK_THRESHOLD_KEY = 'perumoda-stock-threshold';
@@ -21,6 +22,9 @@ const EMPTY_PRODUCT: Omit<DBProduct, 'id' | 'createdAt'> = {
   needsRestock: false,
   activo: true,
   orden: 0,
+  vip: false,
+  reservedFor: '',
+  sizes: [],
 };
 
 const ORDER_STATUS_LABEL: Record<string, string> = {
@@ -56,7 +60,7 @@ export default function AdminPage() {
   const [auth, setAuth] = useState(false);
   const [pwError, setPwError] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
-  const [tab, setTab] = useState<'dashboard' | 'products' | 'vendors' | 'orders'>('dashboard');
+  const [tab, setTab] = useState<'dashboard' | 'products' | 'vendors' | 'orders' | 'vip'>('dashboard');
 
   const [products, setProducts] = useState<DBProduct[]>([]);
   const [vendors, setVendors] = useState<DBVendor[]>([]);
@@ -277,10 +281,12 @@ export default function AdminPage() {
     if (!form.name.trim() || !form.slug.trim()) return;
     setSaving(true);
     try {
+      // Solo se separan productos VIP.
+      const product = form.vip ? form : { ...form, reservedFor: '' };
       if (editId) {
-        await api.updateProduct(editId, form, pw);
+        await api.updateProduct(editId, product, pw);
       } else {
-        await api.createProduct(form, pw);
+        await api.createProduct(product, pw);
       }
       await load(pw);
       setModal(false);
@@ -320,6 +326,7 @@ export default function AdminPage() {
             vendorSlug: vendors[0]?.slug ?? '',
             activo: false,
             orden: products.length + i,
+            sizes: [],
           },
           pw
         );
@@ -515,6 +522,14 @@ export default function AdminPage() {
             >
               Pedidos
             </button>
+            <button
+              onClick={() => setTab('vip')}
+              className={`rounded-full px-4 py-1.5 text-[11px] font-medium uppercase tracking-widest transition ${
+                tab === 'vip' ? 'bg-[#d4af37] text-black' : 'text-[#d4af37] hover:text-white'
+              }`}
+            >
+              Clientes VIP
+            </button>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -705,6 +720,8 @@ export default function AdminPage() {
         </div>
       )}
 
+      {tab === 'vip' && <VipClientsPanel password={pw} />}
+
       {/* Products list */}
       {tab === 'products' && (
         <div className="mx-auto max-w-4xl px-6 py-10">
@@ -725,11 +742,15 @@ export default function AdminPage() {
                     {p.image && <Image src={p.image} alt={p.name} fill className="object-cover" sizes="64px" />}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-white">{p.name || 'Sin nombre'}</p>
+                    <p className="truncate font-semibold text-white">
+                      {p.vip && <span className="mr-2 rounded-full bg-[#d4af37] px-2 py-0.5 text-[10px] font-bold text-black">VIP</span>}
+                      {p.name || 'Sin nombre'}
+                    </p>
                     <p className="text-xs text-slate-400">
                       {p.tag || 'Sin tag'} · {p.price || 'Sin precio'} ·{' '}
                       {vendors.find((v) => v.slug === p.vendorSlug)?.name ?? 'Sin tienda'} ·{' '}
                       <span className={p.stock <= 0 ? 'text-red-400' : ''}>{p.stock <= 0 ? 'Agotado' : `Stock: ${p.stock}`}</span>
+                      {p.reservedFor && <span className="text-[#d4af37]"> · Separado para {p.reservedFor}</span>}
                       {!p.activo && ' · Oculto'}
                     </p>
                   </div>
@@ -835,6 +856,7 @@ export default function AdminPage() {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="font-semibold text-white">{o.customer_name} · {o.phone}</p>
+                      {o.vip_client_name && <p className="text-xs font-semibold text-[#d4af37]">Pedido VIP · código de {o.vip_client_name}</p>}
                       <p className="text-xs text-slate-400">
                         {o.delivery_method === 'delivery'
                           ? `${o.address}, ${o.district}, ${o.province}, ${o.department}${o.address_reference ? ` (${o.address_reference})` : ''}`
@@ -874,7 +896,7 @@ export default function AdminPage() {
                   <ul className="mt-3 space-y-1 border-t border-white/10 pt-3 text-xs text-slate-400">
                     {o.items.map((item) => (
                       <li key={item.id}>
-                        {item.quantity}× {item.product_name} — {formatPrice(item.subtotal)}
+                        {item.quantity}× {item.product_name}{item.size && ` · ${item.size}`} — {formatPrice(item.subtotal)}
                       </li>
                     ))}
                   </ul>
@@ -1014,6 +1036,38 @@ export default function AdminPage() {
               </div>
 
               <div>
+                <p className="admin-label">Tallas</p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={form.sizes.length === 0}
+                    onClick={() => field('sizes', [])}
+                    className={`rounded-full border px-4 py-2 text-sm transition ${
+                      form.sizes.length === 0 ? 'border-[#d12a18] bg-[#d12a18] text-white' : 'border-white/20 text-slate-300 hover:border-white/40'
+                    }`}
+                  >
+                    Talla única
+                  </button>
+                  {CAP_SIZES.map((s) => {
+                    const on = form.sizes.includes(s);
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => field('sizes', CAP_SIZES.filter((x) => (x === s ? !on : form.sizes.includes(x))))}
+                        className={`rounded-full border px-4 py-2 text-sm transition ${
+                          on ? 'border-[#d12a18] bg-[#d12a18] text-white' : 'border-white/20 text-slate-300 hover:border-white/40'
+                        }`}
+                      >
+                        {s}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
                 <label className="admin-label">Stock disponible</label>
                 <input
                   type="number"
@@ -1051,6 +1105,27 @@ export default function AdminPage() {
                 <input type="checkbox" checked={form.activo} onChange={(e) => field('activo', e.target.checked)} />
                 Visible en el catálogo
               </label>
+
+              <label className="flex items-center gap-2 text-sm text-[#d4af37]">
+                <input type="checkbox" checked={form.vip} onChange={(e) => field('vip', e.target.checked)} />
+                Solo VIP (no aparece en la tienda normal ni en Facebook)
+              </label>
+
+              {form.vip && (
+                <div>
+                  <label htmlFor="reserved-for" className="admin-label">Separado para (opcional)</label>
+                  <input
+                    id="reserved-for"
+                    value={form.reservedFor}
+                    onChange={(e) => field('reservedFor', e.target.value)}
+                    className="admin-input"
+                    placeholder="Nombre del cliente"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Si escribes un nombre, la gorra sale como &quot;Separado&quot; y nadie puede comprarla en la web. El nombre solo lo ves tú. Déjalo vacío para liberarla.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end gap-3 border-t border-white/10 p-6">

@@ -27,6 +27,18 @@ CREATE TABLE IF NOT EXISTS products (
   needs_restock INTEGER NOT NULL DEFAULT 0,
   activo INTEGER NOT NULL DEFAULT 1,
   orden INTEGER NOT NULL DEFAULT 0,
+  vip INTEGER NOT NULL DEFAULT 0,
+  reserved_for TEXT NOT NULL DEFAULT '',
+  sizes TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS vip_clients (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL DEFAULT '',
+  code TEXT NOT NULL UNIQUE,
+  activo INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
 );
 
@@ -47,6 +59,8 @@ CREATE TABLE IF NOT EXISTS orders (
   subtotal REAL NOT NULL,
   total REAL NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending_confirmation',
+  vip_client_id TEXT NOT NULL DEFAULT '',
+  vip_client_name TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
 
@@ -55,6 +69,7 @@ CREATE TABLE IF NOT EXISTS order_items (
   order_id TEXT NOT NULL,
   product_id TEXT NOT NULL,
   product_name TEXT NOT NULL,
+  size TEXT NOT NULL DEFAULT '',
   price REAL NOT NULL,
   quantity INTEGER NOT NULL,
   subtotal REAL NOT NULL

@@ -7,7 +7,7 @@ export interface Env {
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type,X-Admin-Password',
+  'Access-Control-Allow-Headers': 'Content-Type,X-Admin-Password,X-VIP-Code',
 };
 
 function json(data: unknown, status = 200): Response {
@@ -26,16 +26,18 @@ function requireAuth(req: Request, env: Env): Response | null {
 
 const PRODUCT_COLUMNS = [
   'name', 'slug', 'price', 'tag', 'image', 'images', 'description',
-  'vendor_slug', 'stock', 'needs_restock', 'activo', 'orden',
+  'vendor_slug', 'stock', 'needs_restock', 'activo', 'orden', 'vip', 'reserved_for', 'sizes',
 ];
 
 const VENDOR_COLUMNS = [
   'name', 'slug', 'description', 'logo', 'cover', 'cover_banner', 'rating', 'sales', 'activo', 'orden',
 ];
 
-const JSON_FIELDS = new Set(['images']);
+const VIP_CLIENT_COLUMNS = ['name', 'phone', 'activo'];
+
+const JSON_FIELDS = new Set(['images', 'sizes']);
 const NUMBER_FIELDS = new Set(['stock', 'orden', 'rating', 'sales']);
-const BOOLEAN_FIELDS = new Set(['activo', 'needs_restock']);
+const BOOLEAN_FIELDS = new Set(['activo', 'needs_restock', 'vip']);
 
 function rowOut(row: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...row };
@@ -74,6 +76,83 @@ async function listRows(env: Env, table: string, activeOnly: boolean) {
     : `SELECT * FROM ${table} ORDER BY orden, created_at`;
   const { results } = await env.DB.prepare(q).all();
   return results.map(rowOut);
+}
+
+// Lo que ve un cliente: si está separado o no, pero nunca para quién.
+function publicProduct(row: Record<string, unknown>): Record<string, unknown> {
+  const { reserved_for, ...rest } = rowOut(row);
+  return { ...rest, reserved: !!reserved_for };
+}
+
+async function listActiveProducts(env: Env, vip: boolean) {
+  const { results } = await env.DB.prepare(
+    'SELECT * FROM products WHERE activo = 1 AND vip = ? ORDER BY orden, created_at'
+  ).bind(vip ? 1 : 0).all();
+  return results.map(publicProduct);
+}
+
+type VipClient = { id: string; name: string };
+
+// Sin letras ni números que se confunden (I, O, 0, 1). Son 32 símbolos, así el módulo no tiene sesgo.
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateVipCode(): string {
+  const chars = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => CODE_ALPHABET[b % 32]).join('');
+  return `VIP-${chars.slice(0, 4)}-${chars.slice(4)}`;
+}
+
+// Acepta el código en minúsculas, con espacios, sin guiones o sin el prefijo VIP.
+function normalizeVipCode(value: string): string {
+  const clean = value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const chars = clean.length === 11 && clean.startsWith('VIP') ? clean.slice(3) : clean;
+  return `VIP-${chars.slice(0, 4)}-${chars.slice(4)}`;
+}
+
+async function findVipClient(req: Request, env: Env): Promise<VipClient | null> {
+  const code = req.headers.get('X-VIP-Code');
+  if (!code) return null;
+  return env.DB.prepare('SELECT id, name FROM vip_clients WHERE code = ? AND activo = 1')
+    .bind(normalizeVipCode(code))
+    .first<VipClient>();
+}
+
+async function handleVipCatalog(req: Request, env: Env): Promise<Response> {
+  const client = await findVipClient(req, env);
+  if (!client) return json({ error: 'invalid vip code' }, 401);
+  return json({ client: { name: client.name }, products: await listActiveProducts(env, true) });
+}
+
+async function handleVipClients(req: Request, env: Env, id: string | undefined): Promise<Response | null> {
+  if (req.method === 'GET' && !id) {
+    const { results } = await env.DB.prepare('SELECT * FROM vip_clients ORDER BY created_at DESC').all();
+    return json(results.map(rowOut));
+  }
+  if (req.method === 'POST' && !id) {
+    const body = (await req.json()) as { name?: string; phone?: string };
+    const name = String(body.name ?? '').trim();
+    if (!name) return json({ error: 'missing name' }, 400);
+    const client = {
+      id: crypto.randomUUID(),
+      name,
+      phone: String(body.phone ?? '').trim(),
+      code: generateVipCode(),
+      activo: true,
+      created_at: new Date().toISOString(),
+    };
+    await env.DB.prepare('INSERT INTO vip_clients (id, name, phone, code, activo, created_at) VALUES (?, ?, ?, ?, 1, ?)')
+      .bind(client.id, client.name, client.phone, client.code, client.created_at)
+      .run();
+    return json(client, 201);
+  }
+  if (req.method === 'PATCH' && id) {
+    await updateRow(req, env, 'vip_clients', VIP_CLIENT_COLUMNS, id);
+    return json({ ok: true });
+  }
+  if (req.method === 'DELETE' && id) {
+    await deleteRow(env, 'vip_clients', id);
+    return json({ ok: true });
+  }
+  return null;
 }
 
 async function createRow(req: Request, env: Env, table: string, columns: string[]) {
@@ -138,7 +217,14 @@ async function handleUploadProof(req: Request, env: Env): Promise<Response> {
   return json({ url: `${url.origin}/images/${key}` });
 }
 
-type OrderItemInput = { productId: string; quantity: number };
+type OrderItemInput = { productId: string; quantity: number; size?: string };
+
+// Una lista de tallas vacía significa talla única.
+function orderItemSize(sizesJson: string, size: string | undefined): string {
+  const sizes = JSON.parse(sizesJson || '[]') as string[];
+  if (sizes.length === 0) return 'Talla única';
+  return size && sizes.includes(size) ? size : 'Sin indicar';
+}
 
 type CreateOrderBody = {
   customer?: { name?: string; phone?: string; dni?: string };
@@ -163,21 +249,35 @@ async function handleCreateOrder(req: Request, env: Env): Promise<Response> {
   if (!body.delivery?.method || !body.payment?.method) return json({ error: 'missing delivery or payment method' }, 400);
   if (items.length === 0) return json({ error: 'empty order' }, 400);
 
-  const ids = items.map((i) => i.productId);
+  // La misma gorra puede venir en varias tallas: el stock se valida por el total.
+  const quantities = new Map<string, number>();
+  for (const item of items) {
+    quantities.set(item.productId, (quantities.get(item.productId) ?? 0) + item.quantity);
+  }
+
+  const ids = [...quantities.keys()];
   const placeholders = ids.map(() => '?').join(',');
   const { results } = await env.DB.prepare(
-    `SELECT id, name, price, stock FROM products WHERE id IN (${placeholders}) AND activo = 1`
+    `SELECT id, name, price, stock, vip, reserved_for, sizes FROM products WHERE id IN (${placeholders}) AND activo = 1`
   ).bind(...ids).all();
 
   const products = new Map(
-    (results as { id: string; name: string; price: string; stock: number }[]).map((p) => [p.id, p])
+    (results as { id: string; name: string; price: string; stock: number; vip: number; reserved_for: string; sizes: string }[]).map((p) => [p.id, p])
   );
 
+  const hasVipItems = [...products.values()].some((p) => p.vip);
+  const vipClient = hasVipItems ? await findVipClient(req, env) : null;
+  if (hasVipItems && !vipClient) return json({ error: 'vip required' }, 403);
+
   const unavailable: { productId: string; name: string; stock: number }[] = [];
-  for (const item of items) {
-    const product = products.get(item.productId);
-    if (!product || product.stock < item.quantity) {
-      unavailable.push({ productId: item.productId, name: product?.name ?? 'Producto', stock: product?.stock ?? 0 });
+  for (const [productId, quantity] of quantities) {
+    const product = products.get(productId);
+    if (!product || product.reserved_for || product.stock < quantity) {
+      unavailable.push({
+        productId,
+        name: product?.name ?? 'Producto',
+        stock: product && !product.reserved_for ? product.stock : 0,
+      });
     }
   }
   if (unavailable.length > 0) return json({ error: 'insufficient stock', unavailable }, 409);
@@ -194,18 +294,19 @@ async function handleCreateOrder(req: Request, env: Env): Promise<Response> {
     const itemSubtotal = price * item.quantity;
     subtotal += itemSubtotal;
     return env.DB.prepare(
-      'INSERT INTO order_items (id, order_id, product_id, product_name, price, quantity, subtotal) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).bind(crypto.randomUUID(), orderId, item.productId, product.name, price, item.quantity, itemSubtotal);
+      'INSERT INTO order_items (id, order_id, product_id, product_name, size, price, quantity, subtotal) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(crypto.randomUUID(), orderId, item.productId, product.name, orderItemSize(product.sizes, item.size), price, item.quantity, itemSubtotal);
   });
 
-  const stockStatements = items.map((item) =>
+  const stockChanges = [...quantities];
+  const stockStatements = stockChanges.map(([productId, quantity]) =>
     env.DB.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?')
-      .bind(item.quantity, item.productId, item.quantity)
+      .bind(quantity, productId, quantity)
   );
 
   const orderStatement = env.DB.prepare(
-    `INSERT INTO orders (id, customer_name, phone, dni, department, province, district, address, address_reference, delivery_method, payment_method, payment_proof_url, notes, subtotal, total, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO orders (id, customer_name, phone, dni, department, province, district, address, address_reference, delivery_method, payment_method, payment_proof_url, notes, subtotal, total, status, vip_client_id, vip_client_name, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).bind(
     orderId,
     body.customer.name,
@@ -223,6 +324,8 @@ async function handleCreateOrder(req: Request, env: Env): Promise<Response> {
     subtotal,
     subtotal,
     status,
+    vipClient?.id ?? '',
+    vipClient?.name ?? '',
     createdAt
   );
 
@@ -231,12 +334,14 @@ async function handleCreateOrder(req: Request, env: Env): Promise<Response> {
   const failedIndex = stockResults.findIndex((r) => (r.meta?.changes ?? 0) === 0);
 
   if (failedIndex !== -1) {
-    const restoreStatements = items
-      .map((item, i) => (i === failedIndex ? null : env.DB.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').bind(item.quantity, item.productId)))
-      .filter((s): s is D1PreparedStatement => s !== null);
+    const restoreStatements = stockChanges
+      .filter((_, i) => (stockResults[i].meta?.changes ?? 0) > 0)
+      .map(([productId, quantity]) =>
+        env.DB.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').bind(quantity, productId)
+      );
     const cancelStatement = env.DB.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?").bind(orderId);
     await env.DB.batch([...restoreStatements, cancelStatement]);
-    return json({ error: 'insufficient stock', unavailable: [{ productId: items[failedIndex].productId, name: '', stock: 0 }] }, 409);
+    return json({ error: 'insufficient stock', unavailable: [{ productId: stockChanges[failedIndex][0], name: '', stock: 0 }] }, 409);
   }
 
   return json({ id: orderId, status, total: subtotal }, 201);
@@ -406,7 +511,22 @@ export default {
         if (req.method === 'GET') return await handleListCashClosings(env);
       }
 
+      if (parts[0] === 'api' && parts[1] === 'vip' && parts[2] === 'catalog' && req.method === 'GET') {
+        return await handleVipCatalog(req, env);
+      }
+
+      if (parts[0] === 'api' && parts[1] === 'vip-clients') {
+        const authErr = requireAuth(req, env);
+        if (authErr) return authErr;
+        const res = await handleVipClients(req, env, parts[2]);
+        if (res) return res;
+      }
+
       if (parts[0] === 'api' && parts[1] === 'products') {
+        // El listado público nunca incluye productos VIP.
+        if (req.method === 'GET' && !parts[2] && url.searchParams.get('all') !== '1') {
+          return json(await listActiveProducts(env, false));
+        }
         const res = await handleTable(req, env, 'products', PRODUCT_COLUMNS, parts[2], url);
         if (res) return res;
       }

@@ -15,6 +15,9 @@ export type Product = {
   images: string[]; // Add for product gallery
   description: string; // Add for product detail page
   stock: number;
+  vip?: boolean;
+  reserved?: boolean;
+  sizes?: string[]; // vacío = talla única
 };
 
 type ProductCardProps = {
@@ -57,13 +60,22 @@ export default function ProductCard({ product }: ProductCardProps) {
         <h3 className="text-xl font-semibold text-ink">{product.name}</h3>
         <p className="text-lg font-bold text-[#d12a18]">{product.price}</p>
         <div className="flex items-center gap-3 pt-4">
-          <button
-            onClick={() => addItem(product)}
-            disabled={outOfStock}
-            className="rounded-full bg-white px-4 py-2 text-sm font-semibold text-black transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {outOfStock ? 'Agotado' : 'Añadir'}
-          </button>
+          {!outOfStock && product.sizes?.length ? (
+            <Link
+              href={`/producto/${product.slug}`}
+              className="rounded-full bg-white px-4 py-2 text-sm font-semibold text-black transition hover:bg-slate-100"
+            >
+              Elegir talla
+            </Link>
+          ) : (
+            <button
+              onClick={() => addItem(product)}
+              disabled={outOfStock}
+              className="rounded-full bg-white px-4 py-2 text-sm font-semibold text-black transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {outOfStock ? 'Agotado' : 'Añadir'}
+            </button>
+          )}
           <button
             onClick={() => toggleFavorite(product.id)}
             className={`rounded-full border px-4 py-2 text-sm transition ${

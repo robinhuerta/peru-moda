@@ -3,6 +3,9 @@ import type { Product } from '@/components/ProductCard';
 const API_URL = process.env.NEXT_PUBLIC_API_URL as string;
 
 export type DBProduct = Product & {
+  vip: boolean;
+  reservedFor: string;
+  sizes: string[];
   vendorSlug: string;
   needsRestock: boolean;
   activo: boolean;
@@ -24,6 +27,10 @@ type ApiRow = {
   needs_restock: boolean;
   activo: boolean;
   orden: number;
+  vip?: boolean;
+  reserved?: boolean; // respuesta para clientes
+  reserved_for?: string; // solo admin
+  sizes?: string[];
   created_at: string;
 };
 
@@ -40,6 +47,10 @@ function fromRow(row: ApiRow): DBProduct {
     vendorSlug: row.vendor_slug,
     stock: row.stock,
     needsRestock: row.needs_restock,
+    vip: !!row.vip,
+    reserved: row.reserved ?? !!row.reserved_for,
+    reservedFor: row.reserved_for ?? '',
+    sizes: row.sizes ?? [],
     activo: row.activo,
     orden: row.orden,
     createdAt: row.created_at,
@@ -60,6 +71,9 @@ function toBody(product: Partial<DBProduct>) {
   if (product.needsRestock !== undefined) body.needs_restock = product.needsRestock;
   if (product.activo !== undefined) body.activo = product.activo;
   if (product.orden !== undefined) body.orden = product.orden;
+  if (product.vip !== undefined) body.vip = product.vip;
+  if (product.reservedFor !== undefined) body.reserved_for = product.reservedFor;
+  if (product.sizes !== undefined) body.sizes = product.sizes;
   return body;
 }
 
@@ -125,6 +139,15 @@ function vendorToBody(vendor: Partial<DBVendor>) {
   return body;
 }
 
+export type VipClient = {
+  id: string;
+  name: string;
+  phone: string;
+  code: string;
+  activo: boolean;
+  created_at: string;
+};
+
 export type DeliveryMethod = 'delivery' | 'pickup';
 export type PaymentMethod = 'transfer' | 'yape' | 'plin' | 'cash';
 export type OrderStatus = 'pending_payment' | 'pending_confirmation' | 'confirmed' | 'delivered' | 'cancelled';
@@ -134,6 +157,7 @@ export type OrderItem = {
   order_id: string;
   product_id: string;
   product_name: string;
+  size?: string;
   price: number;
   quantity: number;
   subtotal: number;
@@ -156,6 +180,7 @@ export type DBOrder = {
   subtotal: number;
   total: number;
   status: OrderStatus;
+  vip_client_name?: string;
   created_at: string;
   items: OrderItem[];
 };
@@ -172,12 +197,12 @@ export type CreateOrderPayload = {
   };
   payment: { method: PaymentMethod; proofUrl?: string };
   notes?: string;
-  items: { productId: string; quantity: number }[];
+  items: { productId: string; quantity: number; size?: string }[];
 };
 
 export type CreateOrderResult =
   | { ok: true; id: string; status: OrderStatus; total: number }
-  | { ok: false; unavailable: { productId: string; name: string; stock: number }[] };
+  | { ok: false; vipRequired: boolean; unavailable: { productId: string; name: string; stock: number }[] };
 
 export type CashClosing = {
   id: string;
@@ -198,7 +223,41 @@ function authHeaders(password: string) {
   return { 'X-Admin-Password': password };
 }
 
+function vipHeaders(code: string) {
+  // Los headers solo aceptan ASCII; un código válido nunca tiene otra cosa.
+  return { 'X-VIP-Code': code.replace(/[^\x20-\x7E]/g, '') };
+}
+
 export const api = {
+  // Devuelve null si el código no existe o fue desactivado.
+  vipCatalog: async (code: string): Promise<{ clientName: string; products: DBProduct[] } | null> => {
+    const res = await fetch(`${API_URL}/api/vip/catalog`, { headers: vipHeaders(code), cache: 'no-store' });
+    if (res.status === 401) return null;
+    if (!res.ok) throw new Error(`API error ${res.status} loading vip catalog`);
+    const data = (await res.json()) as { client: { name: string }; products: ApiRow[] };
+    return { clientName: data.client.name, products: data.products.map(fromRow) };
+  },
+
+  listVipClients: async (password: string): Promise<VipClient[]> =>
+    request('/api/vip-clients', { headers: authHeaders(password), cache: 'no-store' }),
+
+  createVipClient: async (client: { name: string; phone: string }, password: string): Promise<VipClient> =>
+    request('/api/vip-clients', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders(password) },
+      body: JSON.stringify(client),
+    }),
+
+  setVipClientActive: async (id: string, activo: boolean, password: string) =>
+    request(`/api/vip-clients/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...authHeaders(password) },
+      body: JSON.stringify({ activo }),
+    }),
+
+  deleteVipClient: async (id: string, password: string) =>
+    request(`/api/vip-clients/${id}`, { method: 'DELETE', headers: authHeaders(password) }),
+
   listProducts: async (options?: { all?: boolean; password?: string; revalidate?: number }): Promise<DBProduct[]> => {
     const all = options?.all ?? false;
     const res = await fetch(`${API_URL}/api/products${all ? '?all=1' : ''}`, {
@@ -288,15 +347,15 @@ export const api = {
     return data.url as string;
   },
 
-  createOrder: async (payload: CreateOrderPayload): Promise<CreateOrderResult> => {
+  createOrder: async (payload: CreateOrderPayload, vipCode?: string | null): Promise<CreateOrderResult> => {
     const res = await fetch(`${API_URL}/api/orders`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(vipCode ? vipHeaders(vipCode) : {}) },
       body: JSON.stringify(payload),
     });
     const data = await res.json();
     if (!res.ok) {
-      return { ok: false, unavailable: data.unavailable ?? [] };
+      return { ok: false, vipRequired: res.status === 403, unavailable: data.unavailable ?? [] };
     }
     return { ok: true, id: data.id, status: data.status, total: data.total };
   },

@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { useCartStore } from '@/lib/cartStore';
 import { parsePrice, formatPrice } from '@/lib/utils';
 import { api, type CreateOrderPayload, type CreateOrderResult } from '@/lib/api';
+import { getVipCode } from '@/lib/vip';
 import CheckoutForm from '@/components/CheckoutForm';
 
 type Step = 'cart' | 'delivery' | 'confirmation';
@@ -32,10 +33,18 @@ export default function CartPage() {
     setSubmitting(true);
     setOrderError(null);
     try {
-      const result: CreateOrderResult = await api.createOrder({
-        ...payload,
-        items: items.map((item) => ({ productId: item.product.id, quantity: item.quantity })),
-      });
+      const result: CreateOrderResult = await api.createOrder(
+        {
+          ...payload,
+          items: items.map((item) => ({ productId: item.product.id, quantity: item.quantity, size: item.size })),
+        },
+        items.some((item) => item.product.vip) ? getVipCode() : null
+      );
+      if (!result.ok && result.vipRequired) {
+        setOrderError('Tu carrito tiene gorras VIP. Ingresa tu código en la zona VIP para poder comprarlas.');
+        setStep('cart');
+        return;
+      }
       if (!result.ok) {
         const names = result.unavailable.map((u) => u.name || 'un producto').join(', ');
         setOrderError(
@@ -117,10 +126,13 @@ export default function CartPage() {
           ) : step === 'cart' ? (
             <div className="space-y-6">
               {items.map((item) => {
-                const atMaxStock = item.quantity >= item.product.stock;
+                const productQty = items
+                  .filter((other) => other.product.id === item.product.id)
+                  .reduce((sum, other) => sum + other.quantity, 0);
+                const atMaxStock = productQty >= item.product.stock;
                 return (
                   <div
-                    key={item.product.id}
+                    key={`${item.product.id}-${item.size ?? ''}`}
                     className="flex flex-col gap-4 rounded-[32px] border border-ink/10 bg-brand-900 p-6 sm:flex-row sm:items-center"
                   >
                     <div className="relative h-24 w-24 flex-shrink-0 overflow-hidden rounded-2xl bg-slate-900">
@@ -128,19 +140,22 @@ export default function CartPage() {
                     </div>
                     <div className="flex-1">
                       <h3 className="text-lg font-semibold text-ink">{item.product.name}</h3>
+                      <p className="text-sm text-ink/70">
+                        {item.size ? `Talla ${item.size}` : item.product.sizes?.length === 0 ? 'Talla única' : 'Talla sin indicar'}
+                      </p>
                       <p className="text-[#d12a18] font-bold">{item.product.price}</p>
                       {atMaxStock && <p className="text-xs text-ink/40">Stock máximo alcanzado ({item.product.stock})</p>}
                     </div>
                     <div className="flex items-center gap-3">
                       <button
-                        onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
+                        onClick={() => updateQuantity(item.product.id, item.quantity - 1, item.size)}
                         className="flex h-8 w-8 items-center justify-center rounded-full border border-ink/20 text-ink transition hover:border-[#d12a18]"
                       >
                         −
                       </button>
                       <span className="w-6 text-center">{item.quantity}</span>
                       <button
-                        onClick={() => updateQuantity(item.product.id, item.quantity + 1)}
+                        onClick={() => updateQuantity(item.product.id, item.quantity + 1, item.size)}
                         disabled={atMaxStock}
                         className="flex h-8 w-8 items-center justify-center rounded-full border border-ink/20 text-ink transition hover:border-[#d12a18] disabled:cursor-not-allowed disabled:opacity-30"
                       >
@@ -151,7 +166,7 @@ export default function CartPage() {
                       {formatPrice(parsePrice(item.product.price) * item.quantity)}
                     </p>
                     <button
-                      onClick={() => removeItem(item.product.id)}
+                      onClick={() => removeItem(item.product.id, item.size)}
                       className="text-sm text-ink/50 transition hover:text-[#d12a18]"
                     >
                       Eliminar

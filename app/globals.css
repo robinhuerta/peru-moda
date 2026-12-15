@@ -19,6 +19,14 @@
   color-scheme: dark;
 }
 
+.vip-link {
+  color: #7d5f0e;
+}
+
+.dark .vip-link {
+  color: #d4af37;
+}
+
 html {
   scroll-behavior: smooth;
 }

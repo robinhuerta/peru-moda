@@ -1,3 +1,5 @@
+export const CAP_SIZES = ['S/M', 'M/L', 'L/XL'];
+
 export function parsePrice(price: string): number {
   const digits = price.replace(/[^0-9.]/g, '');
   return parseFloat(digits) || 0;
