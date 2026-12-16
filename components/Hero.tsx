@@ -96,14 +96,6 @@ export default function Hero({ products, vendorCount }: { products: Product[]; v
               />
             </div>
           )}
-
-          <div className="absolute -bottom-6 right-4 flex items-center gap-3 rounded-2xl border border-ink/10 bg-brand-900/90 px-5 py-4 shadow-soft backdrop-blur">
-            <span className="text-2xl font-black text-[#d12a18]">4.9</span>
-            <div className="text-xs text-ink/70">
-              <p className="font-semibold text-ink">★★★★★</p>
-              <p>Calificación de compradores</p>
-            </div>
-          </div>
         </div>
       </div>
     </section>

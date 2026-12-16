@@ -15,7 +15,7 @@ export default async function VendorsPage() {
               Marketplace</span>
             <h1 className="mt-6 text-4xl font-black tracking-tight text-ink sm:text-5xl">Vendedores destacados</h1>
             <p className="mt-4 max-w-3xl text-lg text-ink/70">
-              Conecta con sellers premium que ofrecen gorras streetwear, edición limitada y drops exclusivos. Cada tienda tiene su propio panel y estadísticas de ventas.
+              Conecta con sellers premium que ofrecen gorras streetwear, edición limitada y drops exclusivos.
             </p>
           </div>
 

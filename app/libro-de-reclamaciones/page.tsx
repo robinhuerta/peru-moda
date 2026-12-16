@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { company } from '@/lib/company';
+import { api } from '@/lib/api';
 
 type ClaimRecord = {
   code: string;
@@ -23,48 +24,57 @@ type ClaimRecord = {
   pedido: string;
 };
 
-function generateCode() {
-  const now = new Date();
-  const stamp = now.toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
-  return `RC-${stamp}`;
-}
-
 export default function ComplaintBookPage() {
   const [submitted, setSubmitted] = useState<ClaimRecord | null>(null);
   const [esMenor, setEsMenor] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
 
-    const record: ClaimRecord = {
-      code: generateCode(),
-      fecha: new Date().toLocaleDateString('es-PE'),
-      nombre: String(data.get('nombre') ?? ''),
-      documento: String(data.get('documento') ?? ''),
-      numeroDocumento: String(data.get('numeroDocumento') ?? ''),
-      domicilio: String(data.get('domicilio') ?? ''),
-      telefono: String(data.get('telefono') ?? ''),
-      email: String(data.get('email') ?? ''),
-      esMenor,
-      apoderado: String(data.get('apoderado') ?? ''),
-      tipoBien: String(data.get('tipoBien') ?? ''),
-      monto: String(data.get('monto') ?? ''),
-      descripcionBien: String(data.get('descripcionBien') ?? ''),
-      tipoReclamo: String(data.get('tipoReclamo') ?? ''),
-      detalle: String(data.get('detalle') ?? ''),
-      pedido: String(data.get('pedido') ?? ''),
+    const text = (name: string) => String(data.get(name) ?? '');
+    const claim = {
+      nombre: text('nombre'),
+      documento: text('documento'),
+      numeroDocumento: text('numeroDocumento'),
+      domicilio: text('domicilio'),
+      telefono: text('telefono'),
+      email: text('email'),
+      apoderado: text('apoderado'),
+      tipoBien: text('tipoBien'),
+      monto: text('monto'),
+      descripcionBien: text('descripcionBien'),
+      tipoReclamo: text('tipoReclamo'),
+      detalle: text('detalle'),
+      pedido: text('pedido'),
     };
 
+    setSending(true);
+    setError('');
     try {
-      const existing = JSON.parse(localStorage.getItem('libroReclamaciones') ?? '[]');
-      localStorage.setItem('libroReclamaciones', JSON.stringify([...existing, record]));
+      const { numeroDocumento, tipoBien, descripcionBien, tipoReclamo, ...rest } = claim;
+      const saved = await api.createClaim({
+        ...rest,
+        numero_documento: numeroDocumento,
+        tipo_bien: tipoBien,
+        descripcion_bien: descripcionBien,
+        tipo_reclamo: tipoReclamo,
+      });
+      setSubmitted({
+        ...claim,
+        esMenor,
+        code: saved.code,
+        fecha: new Date(saved.created_at).toLocaleDateString('es-PE', { timeZone: 'America/Lima' }),
+      });
+      window.scrollTo(0, 0);
     } catch {
-      // localStorage no disponible; el registro solo se muestra en pantalla
+      setError('No se pudo registrar tu reclamo. Tus datos siguen aquí: intenta de nuevo o escríbenos por WhatsApp.');
+    } finally {
+      setSending(false);
     }
-
-    setSubmitted(record);
   };
 
   if (submitted) {
@@ -118,7 +128,7 @@ export default function ComplaintBookPage() {
 
           <p className="text-sm text-ink/50 print:text-black">
             De acuerdo con el Código de Protección y Defensa del Consumidor, el proveedor deberá dar respuesta
-            en un plazo no mayor a 30 días calendario. Guarda este código para hacer seguimiento a tu reclamo.
+            en un plazo no mayor a 15 días hábiles. Guarda este código para hacer seguimiento a tu reclamo.
           </p>
 
           <div className="flex flex-wrap gap-4 print:hidden">
@@ -240,11 +250,14 @@ export default function ComplaintBookPage() {
             Declaro que la información consignada es veraz y autorizo su tratamiento para la atención de este reclamo.
           </label>
 
+          {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
+
           <button
             type="submit"
-            className="w-full rounded-full bg-[#d12a18] px-8 py-4 text-lg font-semibold text-white transition hover:bg-red-600 sm:w-auto"
+            disabled={sending}
+            className="w-full rounded-full bg-[#d12a18] px-8 py-4 text-lg font-semibold text-white transition hover:bg-red-600 disabled:opacity-50 sm:w-auto"
           >
-            Enviar reclamo
+            {sending ? 'Enviando...' : 'Enviar reclamo'}
           </button>
         </form>
       </div>

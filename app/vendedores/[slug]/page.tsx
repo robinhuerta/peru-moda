@@ -47,14 +47,6 @@ export default async function VendorStorePage({ params }: VendorStorePageProps) 
             </div>
             <div className="flex flex-col gap-4 p-10 sm:flex-row sm:items-center sm:justify-between">
               <p className="max-w-2xl text-lg text-ink/70">{vendor.description}</p>
-              <div className="flex gap-3">
-                <span className="inline-flex items-center gap-2 rounded-full bg-ink/5 px-4 py-2 text-ink/90">
-                  <strong>{vendor.rating.toFixed(1)}</strong> ★
-                </span>
-                <span className="inline-flex items-center gap-2 rounded-full bg-ink/5 px-4 py-2 text-ink/90">
-                  {vendor.sales} ventas
-                </span>
-              </div>
             </div>
           </div>
 

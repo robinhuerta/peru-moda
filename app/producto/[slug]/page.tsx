@@ -63,7 +63,6 @@ export default async function ProductDetailPage({ params }: ProductDetailPagePro
                   <p className="text-ink/70">
                     Vendido por: <Link href={`/vendedores/${vendor.slug}`} className="text-[#d12a18] hover:underline">{vendor.name}</Link>
                   </p>
-                  <p className="text-ink/70">Calificación: {vendor.rating.toFixed(1)} ★</p>
                   <p className="text-ink/70">Tiempo de entrega estimado: 3-5 días hábiles</p>
                 </div>
               )}

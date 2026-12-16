@@ -23,6 +23,7 @@ export async function GET() {
   const vendorNameBySlug = new Map(vendors.map((v) => [v.slug, v.name]));
 
   const items = products
+    .filter((p) => parsePrice(p.price) > 0)
     .map((p) => {
       const price = parsePrice(p.price).toFixed(2);
       const availability = p.stock > 0 ? 'in stock' : 'out of stock';

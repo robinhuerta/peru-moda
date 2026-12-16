@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useCartStore } from '@/lib/cartStore';
+import { parsePrice } from '@/lib/utils';
 import type { Product } from '@/components/ProductCard';
 
 export default function ProductActions({ product }: { product: Product }) {
@@ -13,7 +14,8 @@ export default function ProductActions({ product }: { product: Product }) {
   const [quantity, setQuantity] = useState('1');
   const [message, setMessage] = useState('');
   const [added, setAdded] = useState(false);
-  const outOfStock = product.stock <= 0 || !!product.reserved;
+  const unpriced = parsePrice(product.price) <= 0;
+  const outOfStock = product.stock <= 0 || !!product.reserved || unpriced;
 
   const add = () => {
     if (sizes.length > 0 && !size) {
@@ -103,7 +105,7 @@ export default function ProductActions({ product }: { product: Product }) {
           disabled={outOfStock}
           className="flex-1 rounded-full bg-white px-6 py-3 text-lg font-semibold text-black transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          {product.reserved ? 'Separado' : outOfStock ? 'Agotado' : added ? '✓ Añadido' : 'Añadir al carrito'}
+          {product.reserved ? 'Separado' : product.stock <= 0 ? 'Agotado' : unpriced ? 'Precio por confirmar' : added ? '✓ Añadido' : 'Añadir al carrito'}
         </button>
         <button
           onClick={handleBuyNow}

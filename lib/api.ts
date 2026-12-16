@@ -143,6 +143,24 @@ function vendorToBody(vendor: Partial<DBVendor>) {
   return body;
 }
 
+export type ClaimInput = {
+  nombre: string;
+  documento: string;
+  numero_documento: string;
+  domicilio: string;
+  telefono: string;
+  email: string;
+  apoderado: string;
+  tipo_bien: string;
+  monto: string;
+  descripcion_bien: string;
+  tipo_reclamo: string;
+  detalle: string;
+  pedido: string;
+};
+
+export type Claim = ClaimInput & { id: number; code: string; respuesta: string; answered_at: string; created_at: string };
+
 export type VipClient = {
   id: string;
   name: string;
@@ -206,7 +224,7 @@ export type CreateOrderPayload = {
 
 export type CreateOrderResult =
   | { ok: true; id: string; status: OrderStatus; total: number }
-  | { ok: false; vipRequired: boolean; vipMinimum: boolean; unavailable: { productId: string; name: string; stock: number }[] };
+  | { ok: false; vipRequired: boolean; vipMinimum: boolean; unpriced: string[]; unavailable: { productId: string; name: string; stock: number }[] };
 
 export type CashClosing = {
   id: string;
@@ -264,6 +282,23 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders(password) },
       body: JSON.stringify({ items }),
+    }),
+
+  createClaim: async (claim: ClaimInput): Promise<{ code: string; created_at: string }> =>
+    request('/api/claims', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(claim),
+    }),
+
+  listClaims: async (password: string): Promise<Claim[]> =>
+    request('/api/claims', { headers: authHeaders(password), cache: 'no-store' }),
+
+  answerClaim: async (id: number, respuesta: string, password: string) =>
+    request(`/api/claims/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...authHeaders(password) },
+      body: JSON.stringify({ respuesta }),
     }),
 
   listVipClients: async (password: string): Promise<VipClient[]> =>
@@ -383,7 +418,7 @@ export const api = {
     });
     const data = await res.json();
     if (!res.ok) {
-      return { ok: false, vipRequired: res.status === 403, vipMinimum: res.status === 422, unavailable: data.unavailable ?? [] };
+      return { ok: false, vipRequired: res.status === 403, vipMinimum: data.error === 'vip minimum', unpriced: data.unpriced ?? [], unavailable: data.unavailable ?? [] };
     }
     return { ok: true, id: data.id, status: data.status, total: data.total };
   },

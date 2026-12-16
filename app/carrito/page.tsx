@@ -48,6 +48,11 @@ export default function CartPage() {
         setStep('cart');
         return;
       }
+      if (!result.ok && result.unpriced.length > 0) {
+        setOrderError(`Estas gorras aún no tienen precio: ${result.unpriced.join(', ')}. Quítalas del carrito o escríbenos por WhatsApp.`);
+        setStep('cart');
+        return;
+      }
       if (!result.ok && result.vipMinimum) {
         setOrderError(`El pedido mínimo en la zona VIP es de ${VIP_MIN_QUANTITY} gorras.`);
         setStep('cart');

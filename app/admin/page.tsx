@@ -8,6 +8,7 @@ import VipClientsPanel from '@/components/VipClientsPanel';
 import PhotoViewer from '@/components/PhotoViewer';
 import StorePanel from '@/components/StorePanel';
 import LabelsPanel from '@/components/LabelsPanel';
+import ClaimsPanel from '@/components/ClaimsPanel';
 
 const PW_STORAGE_KEY = 'perumoda-admin-pw';
 const STOCK_THRESHOLD_KEY = 'perumoda-stock-threshold';
@@ -64,7 +65,7 @@ export default function AdminPage() {
   const [auth, setAuth] = useState(false);
   const [pwError, setPwError] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
-  const [tab, setTab] = useState<'dashboard' | 'products' | 'vendors' | 'orders' | 'vip' | 'store' | 'labels'>('dashboard');
+  const [tab, setTab] = useState<'dashboard' | 'products' | 'vendors' | 'orders' | 'vip' | 'store' | 'labels' | 'claims'>('dashboard');
 
   const [products, setProducts] = useState<DBProduct[]>([]);
   const [vendors, setVendors] = useState<DBVendor[]>([]);
@@ -86,6 +87,7 @@ export default function AdminPage() {
   const [form, setForm] = useState<Omit<DBProduct, 'id' | 'createdAt'>>(EMPTY_PRODUCT);
   const [editId, setEditId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pendingClaims, setPendingClaims] = useState(0);
   const [viewPhoto, setViewPhoto] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [galleryUploading, setGalleryUploading] = useState(false);
@@ -193,6 +195,16 @@ export default function AdminPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth, tab]);
+
+  // Los reclamos tienen plazo legal: se avisa en la pestaña apenas se entra al admin.
+  useEffect(() => {
+    if (!auth) return;
+    api
+      .listClaims(pw)
+      .then((claims) => setPendingClaims(claims.filter((c) => !c.answered_at).length))
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [auth]);
 
   useEffect(() => {
     const stored = localStorage.getItem(STOCK_THRESHOLD_KEY);
@@ -553,6 +565,15 @@ export default function AdminPage() {
             >
               Clientes VIP
             </button>
+            <button
+              onClick={() => setTab('claims')}
+              className={`rounded-full px-4 py-1.5 text-[11px] font-medium uppercase tracking-widest transition ${
+                tab === 'claims' ? 'bg-white text-black' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              Reclamos
+              {pendingClaims > 0 && <span className="ml-2 rounded-full bg-[#d12a18] px-2 py-0.5 text-white">{pendingClaims}</span>}
+            </button>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -747,6 +768,8 @@ export default function AdminPage() {
 
       {tab === 'labels' && <LabelsPanel products={products} />}
 
+      {tab === 'claims' && <ClaimsPanel password={pw} onPendingChange={setPendingClaims} />}
+
       {tab === 'vip' && <VipClientsPanel password={pw} />}
 
       {/* Products list */}
@@ -836,7 +859,7 @@ export default function AdminPage() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-white">{v.name || 'Sin nombre'}</p>
                     <p className="text-xs text-slate-400">
-                      {v.rating.toFixed(1)} ★ · {v.sales} ventas
+                      {products.filter((p) => p.vendorSlug === v.slug).length} gorras
                       {!v.activo && ' · Oculto'}
                     </p>
                   </div>
@@ -1336,31 +1359,6 @@ export default function AdminPage() {
                   className="admin-input"
                   placeholder="Describe la tienda..."
                 />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="admin-label">Calificación</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="5"
-                    step="0.1"
-                    value={vendorForm.rating}
-                    onChange={(e) => vfield('rating', parseFloat(e.target.value) || 0)}
-                    className="admin-input"
-                  />
-                </div>
-                <div>
-                  <label className="admin-label">Ventas</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={vendorForm.sales}
-                    onChange={(e) => vfield('sales', parseInt(e.target.value, 10) || 0)}
-                    className="admin-input"
-                  />
-                </div>
               </div>
 
               <label className="flex items-center gap-2 text-sm text-slate-300">

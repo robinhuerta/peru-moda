@@ -231,6 +231,11 @@ async function handleUploadProof(req: Request, env: Env): Promise<Response> {
 
 type OrderItemInput = { productId: string; quantity: number; size?: string };
 
+// Igual que parsePrice en lib/utils.ts: toma el primer número, así "S/. 20" es 20 y no 0.20.
+function parsePrice(price: string): number {
+  return parseFloat(String(price).replace(/,/g, '').match(/\d+(\.\d+)?/)?.[0] ?? '') || 0;
+}
+
 // Una lista de tallas vacía significa talla única.
 function orderItemSize(sizesJson: string, size: string | undefined): string {
   const sizes = JSON.parse(sizesJson || '[]') as string[];
@@ -290,6 +295,9 @@ async function handleCreateOrder(req: Request, env: Env, inStore = false): Promi
   const vipQuantity = [...quantities].reduce((sum, [id, quantity]) => (products.get(id)?.vip ? sum + quantity : sum), 0);
   if (hasVipItems && vipQuantity < VIP_MIN_QUANTITY) return json({ error: 'vip minimum', minimum: VIP_MIN_QUANTITY }, 422);
 
+  const unpriced = [...products.values()].filter((p) => parsePrice(p.price) <= 0).map((p) => p.name);
+  if (unpriced.length > 0) return json({ error: 'missing price', unpriced }, 422);
+
   const unavailable: { productId: string; name: string; stock: number }[] = [];
   for (const [productId, quantity] of quantities) {
     const product = products.get(productId);
@@ -312,7 +320,7 @@ async function handleCreateOrder(req: Request, env: Env, inStore = false): Promi
   let subtotal = 0;
   const orderItemStatements = items.map((item) => {
     const product = products.get(item.productId)!;
-    const price = parseFloat(String(product.price).replace(/[^0-9.]/g, '')) || 0;
+    const price = parsePrice(product.price);
     const itemSubtotal = price * item.quantity;
     subtotal += itemSubtotal;
     return env.DB.prepare(
@@ -376,6 +384,43 @@ async function handleReceiveStock(req: Request, env: Env): Promise<Response> {
   await env.DB.batch(
     items.map((i) => env.DB.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').bind(i.quantity, i.productId))
   );
+  return json({ ok: true });
+}
+
+const CLAIM_FIELDS = [
+  'nombre', 'documento', 'numero_documento', 'domicilio', 'telefono', 'email', 'apoderado',
+  'tipo_bien', 'monto', 'descripcion_bien', 'tipo_reclamo', 'detalle', 'pedido',
+];
+const CLAIM_OPTIONAL = new Set(['apoderado', 'monto']);
+
+function claimCode(id: number, createdAt: string): string {
+  return `RC-${createdAt.slice(0, 4)}-${String(id).padStart(5, '0')}`;
+}
+
+async function handleCreateClaim(req: Request, env: Env): Promise<Response> {
+  const body = (await req.json()) as Record<string, unknown>;
+  const values = CLAIM_FIELDS.map((f) => String(body[f] ?? '').trim());
+  if (CLAIM_FIELDS.some((f, i) => !values[i] && !CLAIM_OPTIONAL.has(f))) return json({ error: 'missing data' }, 400);
+  if (values.some((v) => v.length > 3000)) return json({ error: 'too long' }, 400);
+  const createdAt = new Date().toISOString();
+  const result = await env.DB.prepare(
+    `INSERT INTO claims (${CLAIM_FIELDS.join(', ')}, created_at) VALUES (${CLAIM_FIELDS.map(() => '?').join(', ')}, ?)`
+  ).bind(...values, createdAt).run();
+  return json({ code: claimCode(result.meta.last_row_id, createdAt), created_at: createdAt }, 201);
+}
+
+async function handleListClaims(env: Env): Promise<Response> {
+  const { results } = await env.DB.prepare("SELECT * FROM claims ORDER BY answered_at != '', created_at").all();
+  return json((results as { id: number; created_at: string }[]).map((c) => ({ ...c, code: claimCode(c.id, c.created_at) })));
+}
+
+async function handleAnswerClaim(req: Request, env: Env, id: string): Promise<Response> {
+  const body = (await req.json()) as { respuesta?: string };
+  const respuesta = String(body.respuesta ?? '').trim();
+  if (!respuesta) return json({ error: 'missing answer' }, 400);
+  await env.DB.prepare('UPDATE claims SET respuesta = ?, answered_at = ? WHERE id = ?')
+    .bind(respuesta, new Date().toISOString(), id)
+    .run();
   return json({ ok: true });
 }
 
@@ -539,6 +584,14 @@ export default {
           if (authErr) return authErr;
           return await handleUpdateOrderStatus(req, env, parts[2]);
         }
+      }
+
+      if (parts[0] === 'api' && parts[1] === 'claims') {
+        if (req.method === 'POST' && !parts[2]) return await handleCreateClaim(req, env);
+        const authErr = requireAuth(req, env);
+        if (authErr) return authErr;
+        if (req.method === 'GET' && !parts[2]) return await handleListClaims(env);
+        if (req.method === 'PATCH' && parts[2]) return await handleAnswerClaim(req, env, parts[2]);
       }
 
       if (parts[0] === 'api' && parts[1] === 'store' && req.method === 'POST') {

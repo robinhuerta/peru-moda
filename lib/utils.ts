@@ -6,8 +6,8 @@ export function peruDate(date: string | Date = new Date()): string {
 }
 
 export function parsePrice(price: string): number {
-  const digits = price.replace(/[^0-9.]/g, '');
-  return parseFloat(digits) || 0;
+  // Toma el primer número, así "S/. 20" es 20 y no 0.20.
+  return parseFloat(price.replace(/,/g, '').match(/\d+(\.\d+)?/)?.[0] ?? '') || 0;
 }
 
 export function formatPrice(amount: number): string {

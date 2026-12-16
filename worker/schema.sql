@@ -78,6 +78,26 @@ CREATE TABLE IF NOT EXISTS order_items (
   subtotal REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS claims (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nombre TEXT NOT NULL,
+  documento TEXT NOT NULL,
+  numero_documento TEXT NOT NULL,
+  domicilio TEXT NOT NULL,
+  telefono TEXT NOT NULL,
+  email TEXT NOT NULL,
+  apoderado TEXT NOT NULL DEFAULT '',
+  tipo_bien TEXT NOT NULL,
+  monto TEXT NOT NULL DEFAULT '',
+  descripcion_bien TEXT NOT NULL,
+  tipo_reclamo TEXT NOT NULL,
+  detalle TEXT NOT NULL,
+  pedido TEXT NOT NULL,
+  respuesta TEXT NOT NULL DEFAULT '',
+  answered_at TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS cash_closings (
   id TEXT PRIMARY KEY,
   date TEXT NOT NULL UNIQUE,
