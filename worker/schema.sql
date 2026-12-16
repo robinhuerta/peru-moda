@@ -29,9 +29,12 @@ CREATE TABLE IF NOT EXISTS products (
   orden INTEGER NOT NULL DEFAULT 0,
   vip INTEGER NOT NULL DEFAULT 0,
   reserved_for TEXT NOT NULL DEFAULT '',
+  barcode TEXT NOT NULL DEFAULT '',
   sizes TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_products_barcode ON products (barcode) WHERE barcode != '';
 
 CREATE TABLE IF NOT EXISTS vip_clients (
   id TEXT PRIMARY KEY,

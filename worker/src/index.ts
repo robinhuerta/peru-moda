@@ -26,7 +26,7 @@ function requireAuth(req: Request, env: Env): Response | null {
 
 const PRODUCT_COLUMNS = [
   'name', 'slug', 'price', 'tag', 'image', 'images', 'description',
-  'vendor_slug', 'stock', 'needs_restock', 'activo', 'orden', 'vip', 'reserved_for', 'sizes',
+  'vendor_slug', 'stock', 'needs_restock', 'activo', 'orden', 'vip', 'reserved_for', 'sizes', 'barcode',
 ];
 
 const VENDOR_COLUMNS = [
@@ -80,7 +80,7 @@ async function listRows(env: Env, table: string, activeOnly: boolean) {
 
 // Lo que ve un cliente: si está separado o no, pero nunca para quién.
 function publicProduct(row: Record<string, unknown>): Record<string, unknown> {
-  const { reserved_for, ...rest } = rowOut(row);
+  const { reserved_for, barcode, ...rest } = rowOut(row);
   return { ...rest, reserved: !!reserved_for };
 }
 
@@ -158,6 +158,11 @@ async function handleVipClients(req: Request, env: Env, id: string | undefined):
   return null;
 }
 
+// 8 dígitos: corto para la etiqueta. Los códigos 1xxxxxxx son de las gorras creadas antes de esta función.
+function generateBarcode(): string {
+  return String(20000000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 80000000));
+}
+
 async function createRow(req: Request, env: Env, table: string, columns: string[]) {
   const body = (await req.json()) as Record<string, unknown>;
   const id = crypto.randomUUID();
@@ -167,7 +172,11 @@ async function createRow(req: Request, env: Env, table: string, columns: string[
   const cols = ['id', ...columns, 'created_at'];
   const values = [
     id,
-    ...columns.map((c) => (c === 'slug' && slug !== undefined ? slug : fieldIn(c, body[c]))),
+    ...columns.map((c) => {
+      if (c === 'slug' && slug !== undefined) return slug;
+      if (c === 'barcode' && !body[c]) return generateBarcode();
+      return fieldIn(c, body[c]);
+    }),
     createdAt,
   ];
   const placeholders = cols.map(() => '?').join(',');
@@ -179,7 +188,7 @@ async function createRow(req: Request, env: Env, table: string, columns: string[
 
 async function updateRow(req: Request, env: Env, table: string, columns: string[], id: string) {
   const body = (await req.json()) as Record<string, unknown>;
-  const keys = columns.filter((c) => c in body);
+  const keys = columns.filter((c) => c in body && (c !== 'barcode' || body[c]));
   if (keys.length === 0) return;
   const setClause = keys.map((k) => `${k} = ?`).join(', ');
   const values = keys.map((k) => fieldIn(k, body[k]));
@@ -244,11 +253,17 @@ type CreateOrderBody = {
   items?: OrderItemInput[];
 };
 
-async function handleCreateOrder(req: Request, env: Env): Promise<Response> {
+// inStore: venta registrada por el admin en la tienda física. Se entrega en el momento
+// y no aplican el código ni el mínimo VIP.
+async function handleCreateOrder(req: Request, env: Env, inStore = false): Promise<Response> {
   const body = (await req.json()) as CreateOrderBody;
+  if (inStore) {
+    body.customer = { ...body.customer, name: body.customer?.name || 'Venta en tienda' };
+    body.delivery = { method: 'store' };
+  }
   const items = (body.items || []).filter((i) => i && i.productId && i.quantity > 0);
 
-  if (!body.customer?.name || !body.customer?.phone) return json({ error: 'missing customer data' }, 400);
+  if (!body.customer?.name || (!inStore && !body.customer.phone)) return json({ error: 'missing customer data' }, 400);
   if (!body.delivery?.method || !body.payment?.method) return json({ error: 'missing delivery or payment method' }, 400);
   if (items.length === 0) return json({ error: 'empty order' }, 400);
 
@@ -261,14 +276,14 @@ async function handleCreateOrder(req: Request, env: Env): Promise<Response> {
   const ids = [...quantities.keys()];
   const placeholders = ids.map(() => '?').join(',');
   const { results } = await env.DB.prepare(
-    `SELECT id, name, price, stock, vip, reserved_for, sizes FROM products WHERE id IN (${placeholders}) AND activo = 1`
+    `SELECT id, name, price, stock, vip, reserved_for, sizes FROM products WHERE id IN (${placeholders})${inStore ? '' : ' AND activo = 1'}`
   ).bind(...ids).all();
 
   const products = new Map(
     (results as { id: string; name: string; price: string; stock: number; vip: number; reserved_for: string; sizes: string }[]).map((p) => [p.id, p])
   );
 
-  const hasVipItems = [...products.values()].some((p) => p.vip);
+  const hasVipItems = !inStore && [...products.values()].some((p) => p.vip);
   const vipClient = hasVipItems ? await findVipClient(req, env) : null;
   if (hasVipItems && !vipClient) return json({ error: 'vip required' }, 403);
 
@@ -278,11 +293,12 @@ async function handleCreateOrder(req: Request, env: Env): Promise<Response> {
   const unavailable: { productId: string; name: string; stock: number }[] = [];
   for (const [productId, quantity] of quantities) {
     const product = products.get(productId);
-    if (!product || product.reserved_for || product.stock < quantity) {
+    const reserved = !inStore && !!product?.reserved_for;
+    if (!product || reserved || product.stock < quantity) {
       unavailable.push({
         productId,
         name: product?.name ?? 'Producto',
-        stock: product && !product.reserved_for ? product.stock : 0,
+        stock: product && !reserved ? product.stock : 0,
       });
     }
   }
@@ -291,7 +307,7 @@ async function handleCreateOrder(req: Request, env: Env): Promise<Response> {
   const orderId = crypto.randomUUID();
   const createdAt = new Date().toISOString();
   const paymentMethod = String(body.payment.method);
-  const status = paymentMethod === 'cash' ? 'pending_payment' : 'pending_confirmation';
+  const status = inStore ? 'delivered' : paymentMethod === 'cash' ? 'pending_payment' : 'pending_confirmation';
 
   let subtotal = 0;
   const orderItemStatements = items.map((item) => {
@@ -316,7 +332,7 @@ async function handleCreateOrder(req: Request, env: Env): Promise<Response> {
   ).bind(
     orderId,
     body.customer.name,
-    body.customer.phone,
+    body.customer.phone ?? '',
     body.customer.dni ?? '',
     body.delivery.department ?? '',
     body.delivery.province ?? '',
@@ -351,6 +367,21 @@ async function handleCreateOrder(req: Request, env: Env): Promise<Response> {
   }
 
   return json({ id: orderId, status, total: subtotal }, 201);
+}
+
+async function handleReceiveStock(req: Request, env: Env): Promise<Response> {
+  const body = (await req.json()) as { items?: OrderItemInput[] };
+  const items = (body.items || []).filter((i) => i && i.productId && Number.isInteger(i.quantity) && i.quantity > 0);
+  if (items.length === 0) return json({ error: 'empty list' }, 400);
+  await env.DB.batch(
+    items.map((i) => env.DB.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').bind(i.quantity, i.productId))
+  );
+  return json({ ok: true });
+}
+
+// El día de caja es el de Perú (UTC-5), no el del servidor.
+function peruToday(): string {
+  return new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
 async function handleListOrders(env: Env): Promise<Response> {
@@ -391,17 +422,17 @@ async function handleUpdateOrderStatus(req: Request, env: Env, id: string): Prom
 
 async function handleCreateCashClosing(req: Request, env: Env): Promise<Response> {
   const body = (await req.json().catch(() => ({}))) as { date?: string };
-  const date = body.date || new Date().toISOString().slice(0, 10);
+  const date = body.date || peruToday();
 
   const existing = await env.DB.prepare('SELECT * FROM cash_closings WHERE date = ?').bind(date).first();
   if (existing) return json(rowOut(existing as Record<string, unknown>), 200);
 
   const summary = await env.DB.prepare(
-    "SELECT COUNT(*) as total_orders, COALESCE(SUM(total), 0) as total_amount FROM orders WHERE date(created_at) = ? AND status != 'cancelled'"
+    "SELECT COUNT(*) as total_orders, COALESCE(SUM(total), 0) as total_amount FROM orders WHERE date(created_at, '-5 hours') = ? AND status != 'cancelled'"
   ).bind(date).first<{ total_orders: number; total_amount: number }>();
 
   const topPayment = await env.DB.prepare(
-    "SELECT payment_method FROM orders WHERE date(created_at) = ? AND status != 'cancelled' GROUP BY payment_method ORDER BY COUNT(*) DESC LIMIT 1"
+    "SELECT payment_method FROM orders WHERE date(created_at, '-5 hours') = ? AND status != 'cancelled' GROUP BY payment_method ORDER BY COUNT(*) DESC LIMIT 1"
   ).bind(date).first<{ payment_method: string }>();
 
   const id = crypto.randomUUID();
@@ -508,6 +539,13 @@ export default {
           if (authErr) return authErr;
           return await handleUpdateOrderStatus(req, env, parts[2]);
         }
+      }
+
+      if (parts[0] === 'api' && parts[1] === 'store' && req.method === 'POST') {
+        const authErr = requireAuth(req, env);
+        if (authErr) return authErr;
+        if (parts[2] === 'sale') return await handleCreateOrder(req, env, true);
+        if (parts[2] === 'receive') return await handleReceiveStock(req, env);
       }
 
       if (parts[0] === 'api' && parts[1] === 'cash-closings') {

@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { api, type DBProduct, type DBVendor, type DBOrder, type CashClosing } from '@/lib/api';
-import { slugify, formatPrice, CAP_SIZES } from '@/lib/utils';
+import { slugify, formatPrice, peruDate, CAP_SIZES } from '@/lib/utils';
 import VipClientsPanel from '@/components/VipClientsPanel';
+import StorePanel from '@/components/StorePanel';
+import LabelsPanel from '@/components/LabelsPanel';
 
 const PW_STORAGE_KEY = 'perumoda-admin-pw';
 const STOCK_THRESHOLD_KEY = 'perumoda-stock-threshold';
@@ -24,6 +26,7 @@ const EMPTY_PRODUCT: Omit<DBProduct, 'id' | 'createdAt'> = {
   orden: 0,
   vip: false,
   reservedFor: '',
+  barcode: '',
   sizes: [],
 };
 
@@ -60,7 +63,7 @@ export default function AdminPage() {
   const [auth, setAuth] = useState(false);
   const [pwError, setPwError] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
-  const [tab, setTab] = useState<'dashboard' | 'products' | 'vendors' | 'orders' | 'vip'>('dashboard');
+  const [tab, setTab] = useState<'dashboard' | 'products' | 'vendors' | 'orders' | 'vip' | 'store' | 'labels'>('dashboard');
 
   const [products, setProducts] = useState<DBProduct[]>([]);
   const [vendors, setVendors] = useState<DBVendor[]>([]);
@@ -75,7 +78,7 @@ export default function AdminPage() {
   const [closingInProgress, setClosingInProgress] = useState(false);
   const [restockActionId, setRestockActionId] = useState<string | null>(null);
   const [stockThreshold, setStockThreshold] = useState(5);
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selectedDate, setSelectedDate] = useState(() => peruDate());
 
   // Product form state
   const [modal, setModal] = useState(false);
@@ -290,6 +293,8 @@ export default function AdminPage() {
       }
       await load(pw);
       setModal(false);
+    } catch {
+      window.alert('No se pudo guardar. Revisa que el código de barras y el slug no estén repetidos en otra gorra.');
     } finally {
       setSaving(false);
     }
@@ -451,7 +456,7 @@ export default function AdminPage() {
   }
 
   // ── Dashboard derived data ──────────────────────────────
-  const ordersForSelectedDate = orders.filter((o) => o.created_at.slice(0, 10) === selectedDate);
+  const ordersForSelectedDate = orders.filter((o) => peruDate(o.created_at) === selectedDate);
   const nonCancelledOrders = ordersForSelectedDate.filter((o) => o.status !== 'cancelled');
   const dayRevenue = nonCancelledOrders.reduce((sum, o) => sum + o.total, 0);
   const paymentCounts = nonCancelledOrders.reduce<Record<string, number>>((acc, o) => {
@@ -487,9 +492,9 @@ export default function AdminPage() {
   return (
     <main className="dark min-h-screen bg-brand-950 text-white">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 px-6 py-4">
-        <div className="flex items-center gap-4">
+        <div className="flex min-w-0 max-w-full items-center gap-4">
           <h1 className="text-lg font-black tracking-tight">Admin</h1>
-          <div className="flex items-center gap-1 rounded-full bg-white/10 p-1">
+          <div className="flex max-w-full items-center gap-1 overflow-x-auto whitespace-nowrap rounded-full bg-white/10 p-1">
             <button
               onClick={() => setTab('dashboard')}
               className={`rounded-full px-4 py-1.5 text-[11px] font-medium uppercase tracking-widest transition ${
@@ -499,12 +504,28 @@ export default function AdminPage() {
               Dashboard
             </button>
             <button
+              onClick={() => setTab('store')}
+              className={`rounded-full px-4 py-1.5 text-[11px] font-medium uppercase tracking-widest transition ${
+                tab === 'store' ? 'bg-white text-black' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              Caja
+            </button>
+            <button
               onClick={() => setTab('products')}
               className={`rounded-full px-4 py-1.5 text-[11px] font-medium uppercase tracking-widest transition ${
                 tab === 'products' ? 'bg-white text-black' : 'text-white/60 hover:text-white'
               }`}
             >
               Productos
+            </button>
+            <button
+              onClick={() => setTab('labels')}
+              className={`rounded-full px-4 py-1.5 text-[11px] font-medium uppercase tracking-widest transition ${
+                tab === 'labels' ? 'bg-white text-black' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              Etiquetas
             </button>
             <button
               onClick={() => setTab('vendors')}
@@ -720,6 +741,10 @@ export default function AdminPage() {
         </div>
       )}
 
+      {tab === 'store' && <StorePanel products={products} password={pw} onChanged={() => load(pw)} />}
+
+      {tab === 'labels' && <LabelsPanel products={products} />}
+
       {tab === 'vip' && <VipClientsPanel password={pw} />}
 
       {/* Products list */}
@@ -855,15 +880,17 @@ export default function AdminPage() {
                 <div key={o.id} className="rounded-2xl border border-white/10 bg-brand-900 p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <p className="font-semibold text-white">{o.customer_name} · {o.phone}</p>
+                      <p className="font-semibold text-white">{o.customer_name}{o.phone && ` · ${o.phone}`}</p>
                       {o.vip_client_name && <p className="text-xs font-semibold text-[#d4af37]">Pedido VIP · código de {o.vip_client_name}</p>}
                       <p className="text-xs text-slate-400">
                         {o.delivery_method === 'delivery'
                           ? `${o.address}, ${o.district}, ${o.province}, ${o.department}${o.address_reference ? ` (${o.address_reference})` : ''}`
-                          : 'Recojo en tienda'}
+                          : o.delivery_method === 'store'
+                            ? 'Venta en tienda física'
+                            : 'Recojo en tienda'}
                       </p>
                       <p className="mt-1 text-xs text-slate-400">
-                        Pago: {PAYMENT_METHOD_LABEL[o.payment_method] ?? o.payment_method}
+                        Pago: {o.delivery_method === 'store' && o.payment_method === 'cash' ? 'Efectivo' : PAYMENT_METHOD_LABEL[o.payment_method] ?? o.payment_method}
                         {o.payment_proof_url && (
                           <>
                             {' · '}
@@ -900,6 +927,16 @@ export default function AdminPage() {
                       </li>
                     ))}
                   </ul>
+
+                  {o.delivery_method === 'store' && o.status === 'delivered' && (
+                    <button
+                      onClick={() => window.confirm('¿Anular esta venta? Las gorras vuelven al stock.') && setOrderStatus(o.id, 'cancelled')}
+                      disabled={orderActionId === o.id}
+                      className="mt-4 rounded-full bg-red-500/15 px-3 py-1.5 text-xs font-medium uppercase tracking-wide text-red-400 transition hover:bg-red-500/25 disabled:opacity-50"
+                    >
+                      Anular venta (recupera stock)
+                    </button>
+                  )}
 
                   {o.status !== 'delivered' && o.status !== 'cancelled' && (
                     <div className="mt-4 flex gap-2">
@@ -1077,6 +1114,20 @@ export default function AdminPage() {
                   className="admin-input"
                   placeholder="0"
                 />
+              </div>
+
+              <div>
+                <label htmlFor="barcode" className="admin-label">Código de barras</label>
+                <input
+                  id="barcode"
+                  value={form.barcode}
+                  onChange={(e) => field('barcode', e.target.value.replace(/[^\x21-\x7E]/g, ''))}
+                  className="admin-input"
+                  placeholder="Se crea solo al guardar"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Si la gorra ya trae código de fábrica, haz clic aquí y escanéalo.
+                </p>
               </div>
 
               <div>

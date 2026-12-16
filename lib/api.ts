@@ -5,6 +5,7 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL as string;
 export type DBProduct = Product & {
   vip: boolean;
   reservedFor: string;
+  barcode: string;
   sizes: string[];
   vendorSlug: string;
   needsRestock: boolean;
@@ -30,6 +31,7 @@ type ApiRow = {
   vip?: boolean;
   reserved?: boolean; // respuesta para clientes
   reserved_for?: string; // solo admin
+  barcode?: string; // solo admin
   sizes?: string[];
   created_at: string;
 };
@@ -50,6 +52,7 @@ function fromRow(row: ApiRow): DBProduct {
     vip: !!row.vip,
     reserved: row.reserved ?? !!row.reserved_for,
     reservedFor: row.reserved_for ?? '',
+    barcode: row.barcode ?? '',
     sizes: row.sizes ?? [],
     activo: row.activo,
     orden: row.orden,
@@ -73,6 +76,7 @@ function toBody(product: Partial<DBProduct>) {
   if (product.orden !== undefined) body.orden = product.orden;
   if (product.vip !== undefined) body.vip = product.vip;
   if (product.reservedFor !== undefined) body.reserved_for = product.reservedFor;
+  if (product.barcode !== undefined) body.barcode = product.barcode;
   if (product.sizes !== undefined) body.sizes = product.sizes;
   return body;
 }
@@ -173,7 +177,7 @@ export type DBOrder = {
   district: string;
   address: string;
   address_reference: string;
-  delivery_method: DeliveryMethod;
+  delivery_method: DeliveryMethod | 'store';
   payment_method: PaymentMethod;
   payment_proof_url: string;
   notes: string;
@@ -237,6 +241,30 @@ export const api = {
     const data = (await res.json()) as { client: { name: string }; products: ApiRow[] };
     return { clientName: data.client.name, products: data.products.map(fromRow) };
   },
+
+  // Venta en la tienda física. Devuelve los productos sin stock suficiente, si los hay.
+  storeSale: async (
+    items: { productId: string; quantity: number }[],
+    payment: PaymentMethod,
+    password: string
+  ): Promise<{ ok: true; total: number } | { ok: false; unavailable: { name: string; stock: number }[] }> => {
+    const res = await fetch(`${API_URL}/api/store/sale`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders(password) },
+      body: JSON.stringify({ items, payment: { method: payment } }),
+    });
+    const data = await res.json();
+    if (res.status === 409) return { ok: false, unavailable: data.unavailable ?? [] };
+    if (!res.ok) throw new Error(`API error ${res.status} registering sale`);
+    return { ok: true, total: data.total };
+  },
+
+  receiveStock: async (items: { productId: string; quantity: number }[], password: string) =>
+    request('/api/store/receive', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders(password) },
+      body: JSON.stringify({ items }),
+    }),
 
   listVipClients: async (password: string): Promise<VipClient[]> =>
     request('/api/vip-clients', { headers: authHeaders(password), cache: 'no-store' }),
