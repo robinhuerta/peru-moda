@@ -91,8 +91,8 @@ async function listActiveProducts(env: Env, vip: boolean) {
   return results.map(publicProduct);
 }
 
-// Pedido mínimo en la zona VIP, sumando todos los modelos. Debe coincidir con lib/vip.ts.
-const VIP_MIN_QUANTITY = 100;
+// Pedido mínimo en la zona VIP, sumando todos los modelos. 50 por lanzamiento; después será 100. Debe coincidir con lib/vip.ts.
+const VIP_MIN_QUANTITY = 50;
 
 type VipClient = { id: string; name: string };
 

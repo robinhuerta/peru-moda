@@ -16,7 +16,7 @@ export default function VipMinimum() {
 
   return (
     <div className="rounded-2xl border border-[#d4af37]/40 bg-brand-900 p-5">
-      <p className="font-semibold text-ink">Pedido mínimo VIP: {VIP_MIN_QUANTITY} gorras. Puedes combinar modelos.</p>
+      <p className="font-semibold text-ink">Por lanzamiento, pedido mínimo VIP: {VIP_MIN_QUANTITY} gorras. Puedes combinar modelos.</p>
       <div className="mt-3 h-2 overflow-hidden rounded-full bg-ink/10">
         <div
           className="h-full rounded-full bg-[#d4af37] transition-all"
