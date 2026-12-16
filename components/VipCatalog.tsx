@@ -27,7 +27,7 @@ export default function VipCatalog() {
         {state.products.length === 0 ? (
           <p className="text-ink/60">Estamos preparando la próxima colección. Vuelve pronto.</p>
         ) : (
-          <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {state.products.map((product) => {
               const label = product.reserved ? 'Separado' : product.stock <= 0 ? 'Agotado' : null;
               return (
@@ -36,14 +36,14 @@ export default function VipCatalog() {
                   href={`/vip/${product.slug}`}
                   className="group overflow-hidden rounded-[32px] border border-[#d4af37]/25 bg-brand-900 transition hover:border-[#d4af37]"
                 >
-                  <div className="relative aspect-[4/5] overflow-hidden bg-brand-800">
+                  <div className="relative aspect-square overflow-hidden bg-brand-800">
                     {product.image && (
                       <Image
                         src={product.image}
                         alt={product.name}
                         fill
                         className={`object-cover transition duration-500 group-hover:scale-105 ${label ? 'opacity-50' : ''}`}
-                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
                       />
                     )}
                     {label && (
@@ -52,8 +52,8 @@ export default function VipCatalog() {
                       </span>
                     )}
                   </div>
-                  <div className="p-6">
-                    <h2 className="text-xl font-semibold text-ink">{product.name}</h2>
+                  <div className="p-5">
+                    <h2 className="text-lg font-semibold text-ink">{product.name}</h2>
                     <p className="mt-2 text-lg font-bold text-[#d4af37]">{product.price}</p>
                   </div>
                 </Link>
