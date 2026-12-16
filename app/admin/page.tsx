@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { api, type DBProduct, type DBVendor, type DBOrder, type CashClosing } from '@/lib/api';
 import { slugify, formatPrice, CAP_SIZES } from '@/lib/utils';
 import VipClientsPanel from '@/components/VipClientsPanel';
+import PhotoViewer from '@/components/PhotoViewer';
 
 const PW_STORAGE_KEY = 'perumoda-admin-pw';
 const STOCK_THRESHOLD_KEY = 'perumoda-stock-threshold';
@@ -82,6 +83,7 @@ export default function AdminPage() {
   const [form, setForm] = useState<Omit<DBProduct, 'id' | 'createdAt'>>(EMPTY_PRODUCT);
   const [editId, setEditId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [viewPhoto, setViewPhoto] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [galleryUploading, setGalleryUploading] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -955,7 +957,9 @@ export default function AdminPage() {
                 <div className="flex items-center gap-3">
                   {form.image ? (
                     <div className="group relative h-20 w-20 flex-shrink-0">
-                      <Image src={form.image} alt="" fill className="rounded-xl border-2 border-[#d12a18] object-cover" sizes="80px" />
+                      <button type="button" onClick={() => setViewPhoto(form.image)} aria-label="Ampliar foto principal" className="absolute inset-0 cursor-zoom-in">
+                        <Image src={form.image} alt="" fill className="rounded-xl border-2 border-[#d12a18] object-cover" sizes="80px" />
+                      </button>
                       <button
                         onClick={() => field('image', '')}
                         className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-xs text-white"
@@ -987,7 +991,9 @@ export default function AdminPage() {
                 <div className="flex flex-wrap gap-3">
                   {form.images.map((img) => (
                     <div key={img} className="group relative h-16 w-16 flex-shrink-0">
-                      <Image src={img} alt="" fill className="rounded-lg border border-white/10 object-cover" sizes="64px" />
+                      <button type="button" onClick={() => setViewPhoto(img)} aria-label="Ampliar foto de la galería" className="absolute inset-0 cursor-zoom-in">
+                        <Image src={img} alt="" fill className="rounded-lg border border-white/10 object-cover" sizes="64px" />
+                      </button>
                       <button
                         onClick={() => removeGalleryImage(img)}
                         className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-red-500 text-xs text-white"
@@ -1146,6 +1152,8 @@ export default function AdminPage() {
           </div>
         </div>
       )}
+
+      {viewPhoto && <PhotoViewer src={viewPhoto} alt={form.name || 'la gorra'} onClose={() => setViewPhoto(null)} />}
 
       {/* Vendor modal */}
       {vendorModal && (
