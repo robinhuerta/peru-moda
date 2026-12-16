@@ -6,7 +6,8 @@ import { useEffect, useState } from 'react';
 import { useCartStore } from '@/lib/cartStore';
 import { parsePrice, formatPrice } from '@/lib/utils';
 import { api, type CreateOrderPayload, type CreateOrderResult } from '@/lib/api';
-import { getVipCode } from '@/lib/vip';
+import { getVipCode, vipQuantity, VIP_MIN_QUANTITY } from '@/lib/vip';
+import VipMinimum from '@/components/VipMinimum';
 import CheckoutForm from '@/components/CheckoutForm';
 
 type Step = 'cart' | 'delivery' | 'confirmation';
@@ -27,6 +28,8 @@ export default function CartPage() {
   }, []);
 
   const subtotal = items.reduce((sum, item) => sum + parsePrice(item.product.price) * item.quantity, 0);
+  const hasVipItems = items.some((item) => item.product.vip);
+  const belowVipMinimum = hasVipItems && vipQuantity(items) < VIP_MIN_QUANTITY;
   const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
 
   const handleSubmitOrder = async (payload: Omit<CreateOrderPayload, 'items'>) => {
@@ -38,10 +41,15 @@ export default function CartPage() {
           ...payload,
           items: items.map((item) => ({ productId: item.product.id, quantity: item.quantity, size: item.size })),
         },
-        items.some((item) => item.product.vip) ? getVipCode() : null
+        hasVipItems ? getVipCode() : null
       );
       if (!result.ok && result.vipRequired) {
         setOrderError('Tu carrito tiene gorras VIP. Ingresa tu código en la zona VIP para poder comprarlas.');
+        setStep('cart');
+        return;
+      }
+      if (!result.ok && result.vipMinimum) {
+        setOrderError(`El pedido mínimo en la zona VIP es de ${VIP_MIN_QUANTITY} gorras.`);
         setStep('cart');
         return;
       }
@@ -153,7 +161,31 @@ export default function CartPage() {
                       >
                         −
                       </button>
-                      <span className="w-6 text-center">{item.quantity}</span>
+                      {item.product.vip ? (
+                        <input
+                          key={item.quantity}
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          max={item.product.stock}
+                          defaultValue={item.quantity}
+                          aria-label={`Cantidad de ${item.product.name}`}
+                          onFocus={(e) => e.target.select()}
+                          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                          onBlur={(e) => {
+                            const value = parseInt(e.target.value, 10);
+                            if (value > 0) updateQuantity(item.product.id, value, item.size);
+                            // Si se pasó del stock o quedó vacío, muestra la cantidad que realmente quedó.
+                            const saved = useCartStore
+                              .getState()
+                              .items.find((i) => i.product.id === item.product.id && i.size === item.size);
+                            e.target.value = String(saved?.quantity ?? item.quantity);
+                          }}
+                          className="w-20 rounded-xl border border-ink/20 bg-brand-950 px-2 py-1 text-center text-ink focus:border-[#d4af37] focus:outline-none"
+                        />
+                      ) : (
+                        <span className="w-6 text-center">{item.quantity}</span>
+                      )}
                       <button
                         onClick={() => updateQuantity(item.product.id, item.quantity + 1, item.size)}
                         disabled={atMaxStock}
@@ -175,6 +207,17 @@ export default function CartPage() {
                 );
               })}
 
+              {hasVipItems && (
+                <div className="space-y-3">
+                  <VipMinimum />
+                  {belowVipMinimum && (
+                    <Link href="/vip" className="vip-link inline-block text-sm font-semibold underline underline-offset-4">
+                      Agregar más gorras VIP
+                    </Link>
+                  )}
+                </div>
+              )}
+
               <div className="flex flex-col gap-4 rounded-[32px] border border-ink/10 bg-brand-900 p-8 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="text-sm uppercase tracking-[0.2em] text-ink/50">{totalItems} producto(s)</p>
@@ -182,7 +225,8 @@ export default function CartPage() {
                 </div>
                 <button
                   onClick={() => setStep('delivery')}
-                  className="rounded-full bg-[#d12a18] px-8 py-4 text-lg font-semibold text-white transition hover:bg-red-600"
+                  disabled={belowVipMinimum}
+                  className="rounded-full bg-[#d12a18] px-8 py-4 text-lg font-semibold text-white transition hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Continuar
                 </button>

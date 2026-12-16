@@ -16,7 +16,7 @@ const isLine = (item: CartItem, productId: string, size = '') =>
 type CartState = {
   items: CartItem[];
   favorites: string[];
-  addItem: (product: Product, size?: string) => boolean;
+  addItem: (product: Product, size?: string, quantity?: number) => boolean;
   removeItem: (productId: string, size?: string) => void;
   updateQuantity: (productId: string, quantity: number, size?: string) => void;
   toggleFavorite: (productId: string) => void;
@@ -28,24 +28,24 @@ export const useCartStore = create<CartState>()(
     (set, get) => ({
       items: [],
       favorites: [],
-      addItem: (product, size) => {
+      addItem: (product, size, quantity = 1) => {
         const existing = get().items.find((item) => isLine(item, product.id, size));
         // El stock es compartido entre todas las tallas.
         const currentQty = get()
           .items.filter((item) => item.product.id === product.id)
           .reduce((sum, item) => sum + item.quantity, 0);
-        if (currentQty + 1 > product.stock) return false;
+        if (currentQty + quantity > product.stock) return false;
         set((state) => {
           if (existing) {
             return {
               items: state.items.map((item) =>
                 isLine(item, product.id, size)
-                  ? { ...item, quantity: item.quantity + 1, product }
+                  ? { ...item, quantity: item.quantity + quantity, product }
                   : item
               ),
             };
           }
-          return { items: [...state.items, { product, quantity: 1, size }] };
+          return { items: [...state.items, { product, quantity, size }] };
         });
         return true;
       },

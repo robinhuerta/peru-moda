@@ -91,6 +91,9 @@ async function listActiveProducts(env: Env, vip: boolean) {
   return results.map(publicProduct);
 }
 
+// Pedido mínimo en la zona VIP, sumando todos los modelos. Debe coincidir con lib/vip.ts.
+const VIP_MIN_QUANTITY = 100;
+
 type VipClient = { id: string; name: string };
 
 // Sin letras ni números que se confunden (I, O, 0, 1). Son 32 símbolos, así el módulo no tiene sesgo.
@@ -268,6 +271,9 @@ async function handleCreateOrder(req: Request, env: Env): Promise<Response> {
   const hasVipItems = [...products.values()].some((p) => p.vip);
   const vipClient = hasVipItems ? await findVipClient(req, env) : null;
   if (hasVipItems && !vipClient) return json({ error: 'vip required' }, 403);
+
+  const vipQuantity = [...quantities].reduce((sum, [id, quantity]) => (products.get(id)?.vip ? sum + quantity : sum), 0);
+  if (hasVipItems && vipQuantity < VIP_MIN_QUANTITY) return json({ error: 'vip minimum', minimum: VIP_MIN_QUANTITY }, 422);
 
   const unavailable: { productId: string; name: string; stock: number }[] = [];
   for (const [productId, quantity] of quantities) {

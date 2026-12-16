@@ -202,7 +202,7 @@ export type CreateOrderPayload = {
 
 export type CreateOrderResult =
   | { ok: true; id: string; status: OrderStatus; total: number }
-  | { ok: false; vipRequired: boolean; unavailable: { productId: string; name: string; stock: number }[] };
+  | { ok: false; vipRequired: boolean; vipMinimum: boolean; unavailable: { productId: string; name: string; stock: number }[] };
 
 export type CashClosing = {
   id: string;
@@ -355,7 +355,7 @@ export const api = {
     });
     const data = await res.json();
     if (!res.ok) {
-      return { ok: false, vipRequired: res.status === 403, unavailable: data.unavailable ?? [] };
+      return { ok: false, vipRequired: res.status === 403, vipMinimum: res.status === 422, unavailable: data.unavailable ?? [] };
     }
     return { ok: true, id: data.id, status: data.status, total: data.total };
   },

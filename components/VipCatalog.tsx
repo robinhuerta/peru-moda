@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useVipCatalog } from '@/lib/vip';
 import VipGate from '@/components/VipGate';
+import VipMinimum from '@/components/VipMinimum';
 
 export default function VipCatalog() {
   const { state, enter, exit } = useVipCatalog();
@@ -27,6 +28,10 @@ export default function VipCatalog() {
         {state.products.length === 0 ? (
           <p className="text-ink/60">Estamos preparando la próxima colección. Vuelve pronto.</p>
         ) : (
+          <>
+          <div className="mb-8">
+            <VipMinimum />
+          </div>
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {state.products.map((product) => {
               const label = product.reserved ? 'Separado' : product.stock <= 0 ? 'Agotado' : null;
@@ -60,6 +65,7 @@ export default function VipCatalog() {
               );
             })}
           </div>
+          </>
         )}
       </div>
     </main>

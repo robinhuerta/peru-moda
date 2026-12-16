@@ -2,6 +2,14 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api, type DBProduct } from '@/lib/api';
+import type { CartItem } from '@/lib/cartStore';
+
+// Pedido mínimo en la zona VIP, sumando todos los modelos. Debe coincidir con worker/src/index.ts.
+export const VIP_MIN_QUANTITY = 100;
+
+export function vipQuantity(items: CartItem[]): number {
+  return items.reduce((sum, item) => (item.product.vip ? sum + item.quantity : sum), 0);
+}
 
 const VIP_CODE_KEY = 'perumoda-vip-code';
 

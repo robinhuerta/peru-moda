@@ -10,6 +10,7 @@ export default function ProductActions({ product }: { product: Product }) {
   const addItem = useCartStore((state) => state.addItem);
   const sizes = product.sizes ?? [];
   const [size, setSize] = useState(sizes.length === 1 ? sizes[0] : '');
+  const [quantity, setQuantity] = useState('1');
   const [message, setMessage] = useState('');
   const [added, setAdded] = useState(false);
   const outOfStock = product.stock <= 0 || !!product.reserved;
@@ -19,8 +20,17 @@ export default function ProductActions({ product }: { product: Product }) {
       setMessage('Elige tu talla para continuar.');
       return false;
     }
-    if (!addItem(product, size)) {
-      setMessage('Ya tienes en el carrito todo el stock de esta gorra.');
+    const amount = product.vip ? parseInt(quantity, 10) || 0 : 1;
+    if (amount < 1) {
+      setMessage('Escribe cuántas gorras quieres.');
+      return false;
+    }
+    if (!addItem(product, size, amount)) {
+      setMessage(
+        product.vip
+          ? `Solo hay ${product.stock} disponibles de este modelo, contando las que ya tienes en el carrito.`
+          : 'Ya tienes en el carrito todo el stock de esta gorra.'
+      );
       return false;
     }
     setMessage('');
@@ -62,6 +72,28 @@ export default function ProductActions({ product }: { product: Product }) {
             </button>
           ))}
         </div>
+        {product.vip && !outOfStock && (
+          <div>
+            <label htmlFor="quantity" className="text-xl font-semibold text-ink">Cantidad</label>
+            <div className="mt-3 flex items-center gap-4">
+              <input
+                id="quantity"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={product.stock}
+                value={quantity}
+                onChange={(e) => {
+                  setQuantity(e.target.value);
+                  setMessage('');
+                }}
+                onFocus={(e) => e.target.select()}
+                className="w-28 rounded-xl border border-ink/20 bg-brand-900 px-4 py-3 text-center text-lg text-ink focus:border-[#d4af37] focus:outline-none"
+              />
+              <span className="text-sm text-ink/70">{product.stock} disponibles</span>
+            </div>
+          </div>
+        )}
         {message && <p role="alert" className="text-sm text-red-500">{message}</p>}
       </div>
 

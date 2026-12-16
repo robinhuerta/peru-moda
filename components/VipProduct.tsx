@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useVipCatalog } from '@/lib/vip';
 import VipGate from '@/components/VipGate';
+import VipMinimum from '@/components/VipMinimum';
 import ProductGallery from '@/components/ProductGallery';
 import ProductActions from '@/components/ProductActions';
 import type { DBProduct } from '@/lib/api';
@@ -60,6 +61,7 @@ export default function VipProduct({ slug }: { slug: string }) {
                 </p>
               )}
               <ProductActions key={product.id} product={product} />
+              <VipMinimum />
               {similar.length > 0 && (
                 <section className="border-t border-[#d4af37]/30 pt-8">
                   <h2 className="text-xl font-semibold text-ink">También te pueden gustar</h2>
