@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Image from 'next/image';
+import PhotoViewer from '@/components/PhotoViewer';
 
 type ProductGalleryProps = {
   images: string[];
@@ -10,10 +11,16 @@ type ProductGalleryProps = {
 
 export default function ProductGallery({ images, productName }: ProductGalleryProps) {
   const [mainImage, setMainImage] = useState(images[0]);
+  const [viewing, setViewing] = useState(false);
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="relative aspect-[4/5] overflow-hidden rounded-[32px] border border-ink/10 bg-brand-900 shadow-soft">
+      <button
+        type="button"
+        onClick={() => setViewing(true)}
+        aria-label={`Ampliar foto de ${productName}`}
+        className="relative block aspect-[4/5] w-full cursor-zoom-in overflow-hidden rounded-[32px] border border-ink/10 bg-brand-900 shadow-soft"
+      >
         <Image
           src={mainImage}
           alt={productName}
@@ -21,7 +28,9 @@ export default function ProductGallery({ images, productName }: ProductGalleryPr
           className="object-cover"
           sizes="(max-width: 1024px) 100vw, 50vw"
         />
-      </div>
+        <span className="absolute bottom-4 right-4 rounded-full bg-black/70 px-4 py-2 text-sm font-semibold text-white">Ampliar</span>
+      </button>
+      {viewing && <PhotoViewer src={mainImage} alt={productName} onClose={() => setViewing(false)} />}
       <div className="grid grid-cols-4 gap-4">
         {images.map((img, index) => (
           <div
